@@ -1,0 +1,13 @@
+App(
+    appid="blemetheus",
+    name="BLEmetheus",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="blemetheus_app",
+    requires=["gui", "bt", "storage", "notification"],
+    stack_size=4 * 1024,
+    sources=["*.c", "!test_*.c"],
+    fap_category="Bluetooth",
+    fap_icon="icon.png",
+    fap_version="1.0",
+    fap_description="Status board that a paired Mac fills over Bluetooth",
+)
