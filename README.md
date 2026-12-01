@@ -2,14 +2,9 @@
 
 BLEmetheus is a small status board app for the Flipper Zero. A Mac script sends short JSON updates over Bluetooth LE. The Flipper displays the latest update per item.
 
-```text
-Status        1 FAIL    1/3
-  summary     3 of 4 up         
-● build-api   running tes…      
-● vpn         up                
-✕ deploy      exit 2            
-○ backup      idle       42m    
-```
+![BLEmetheus on a Flipper Zero. The header reads "1 FAIL" and "1/3". The rows are summary, build-api, vpn, deploy and backup, each with a message and an age.](screenshots/board.png)
+
+Demo items, all [stale](#screen-and-buttons): each row shows its age, and the failed `deploy` row isn't inverted.
 
 The name comes from Prometheus, but BLEmetheus is a push-based monitoring tool. 
 It receives BLE messages as JSON lines from linked sources.
