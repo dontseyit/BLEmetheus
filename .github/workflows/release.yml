@@ -1,0 +1,63 @@
+# To release, set fap_version in flipper/application.fam, commit, and push a
+# matching tag (v1.0 for "1.0"). A manual run tests and builds but doesn't publish.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag against fap_version
+        if: github.event_name == 'push'
+        run: grep -F "fap_version=\"${GITHUB_REF_NAME#v}\"" flipper/application.fam
+
+      - name: Test
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror flipper/test_status_board.c flipper/status_board.c -o "$RUNNER_TEMP/test"
+          "$RUNNER_TEMP/test"
+          python3 tools/test_blemetheus.py
+
+      - name: Install ufbt
+        run: pipx install ufbt==0.2.6
+
+      # Official and Unleashed firmware lay out GapConfig differently, and
+      # neither refuses the other's build, so each needs its own. The zips keep
+      # the name blemetheus.fap because the Flipper names the app's data folder
+      # (pairing keys, config) after the file.
+      - name: Build
+        run: |
+          mkdir -p dist
+          cat > dist/notes.md <<'EOF'
+          Download the zip for the firmware on the Flipper. Unzip it and copy `blemetheus.fap` to `/ext/apps/Bluetooth/` on the SD card. Keep the filename.
+
+          The builds are not interchangeable. The Flipper doesn't refuse the wrong one, which can corrupt memory. For other firmware, build the app with that firmware's SDK.
+
+          EOF
+          cd flipper
+          build() {
+            export UFBT_HOME="$RUNNER_TEMP/ufbt-$1"
+            ufbt update --channel=release --index-url="$2"
+            ufbt
+            zip -j "../dist/blemetheus-$1.zip" dist/blemetheus.fap
+            sdk=$(jq -r .version "$UFBT_HOME/current/ufbt_state.json")
+            echo "- \`blemetheus-$1.zip\`: built with SDK $sdk" >> ../dist/notes.md
+          }
+          build official https://update.flipperzero.one/firmware/directory.json
+          build unleashed https://up.unleashedflip.com/directory.json
+
+      - name: Publish
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --verify-tag --title "BLEmetheus $GITHUB_REF_NAME" --notes-file dist/notes.md

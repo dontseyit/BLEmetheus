@@ -4,8 +4,6 @@ BLEmetheus is a small status board app for the Flipper Zero. A Mac script sends 
 
 ![BLEmetheus on a Flipper Zero. The header reads "1 FAIL" and "1/3". The rows are summary, build-api, vpn, deploy and backup, each with a message and an age.](screenshots/board.png)
 
-Demo items, all [stale](#screen-and-buttons): each row shows its age, and the failed `deploy` row isn't inverted.
-
 The name comes from Prometheus, but BLEmetheus is a push-based monitoring tool. 
 It receives BLE messages as JSON lines from linked sources.
 
@@ -26,6 +24,15 @@ App built for and tested on Unleashed firmware (`unlshd-095`, API 88.26). Read [
 - [bleak](https://github.com/hbldh/bleak), which the script needs
 
 ## Flipper install
+
+### From a release
+
+1. From the [latest release](https://github.com/dontseyit/BLEmetheus/releases/latest), download the zip for the firmware on the Flipper: `blemetheus-official.zip` or `blemetheus-unleashed.zip`.
+2. Unzip it and copy `blemetheus.fap` to `/ext/apps/Bluetooth/` on the SD card. Keep the filename, because the Flipper names the app's data folder after it.
+
+The builds are not interchangeable. The two firmwares lay out the Bluetooth settings differently. The Flipper doesn't refuse the wrong build, which can corrupt memory. For other firmware, build from source.
+
+### From source
 
 Use the SDK for the installed firmware. Firmware with an API older than the SDK's may refuse to load the app.
 
@@ -48,14 +55,23 @@ Without USB, run `ufbt` in `flipper/`, then copy `flipper/dist/blemetheus.fap` t
 ## Pairing
 
 1. On the Flipper, open Apps > Bluetooth > BLEmetheus. It advertises as `Stats`.
-2. Send a throwaway update. The write that triggers pairing is [unencrypted](#security).
+2. Find the Flipper's device ID and set it. If the scan lists more than one, the signal is usually strongest (closest to 0 dBm) for the nearest device.
+
+   ```sh
+   python tools/blemetheus.py scan
+   export BLEMETHEUS_DEVICE="ID from the scan"
+   ```
+
+3. Send a throwaway update. The write that triggers pairing is [unencrypted](#security).
 
    ```sh
    python tools/blemetheus.py send '{"id":1,"name":"hello"}'
    ```
 
-3. The Flipper refuses the write, and macOS starts pairing. The Flipper shows "Verify code" and six digits. The Mac should show the same number.
-4. If the numbers match, confirm on the Mac and press OK on the Flipper.
+4. The Flipper refuses the write, and macOS starts pairing. The Flipper shows "Verify code" and six digits. The Mac should show the same number.
+5. If the numbers match, confirm on the Mac and press OK on the Flipper.
+
+If the first update is sent without a code on the Flipper, the ID belongs to another device. Don't use it.
 
 Later reconnections should need no prompt.
 
@@ -69,9 +85,12 @@ my_monitor | python tools/blemetheus.py stream
 python tools/blemetheus.py config tools/rules.json
 ```
 
+- `scan` lists the device IDs and signal strength of boards in range. The app must be open and not connected.
 - `send` connects, writes one update and disconnects.
 - `stream` sends one JSON object per stdin line over one open connection and reconnects after drops.
 - `config` sends [rules and timings](#config-format).
+
+`send`, `stream` and `config` need a device ID, from `--device ID` (after the command name) or `BLEMETHEUS_DEVICE`. They write only to that device. macOS assigns the ID, so it is different on each Mac. If it changes, scan and pair again.
 
 The script sends only JSON objects within 512 bytes, with a valid `id` (configs: only known keys).
 
@@ -105,7 +124,7 @@ Defaults:
 }
 ```
 
-Rules are `[field, value, mark]` or `[field, value, mark, order]`. The first rule whose field and value both match decides the row's [mark](#screen-and-buttons) and [position](#row-order). No match means no mark.
+Rules are `[field, value, mark]` or `[field, value, mark, order]`. The first rule whose field and value both match decides the row's [mark](#on-screen) and [position](#row-order). No match means no mark.
 
 A config replaces all rules and timings. Omitted parts revert to defaults. The Flipper rejects any config with an invalid part and keeps the previous one. New rules affect rows from their next update. New timings apply immediately.
 
@@ -126,7 +145,7 @@ Limits:
 
 The default state sort: active, failed, idle.
 
-## Screen and buttons
+## On screen
 
 | Mark | On screen |
 |---|---|
@@ -152,6 +171,10 @@ Currently the app is not audited. It relies on Bluetooth link encryption and doe
 
 The link uses LE Secure Connections, designed so that a radio recording isn't enough to read the traffic.
 
+The write that triggers pairing is sent unencrypted, though the Flipper refuses it. Every re-pairing needs another throwaway message.
+
+Any device can advertise this service and accept updates unencrypted, without pairing. The device ID keeps the script from connecting to a different device, but it is not a secret and doesn't prove that the device is the Flipper. A device that copies the Flipper's Bluetooth address might get the same ID (not tested).
+
 Once paired, macOS should encrypt every new connection before writing (not verified with a Bluetooth sniffer).
 
 Pairing keys are unencrypted on the SD card in `/ext/apps_data/blemetheus/.bt_status.keys`. Whoever copies that file could pose as the Mac or decrypt traffic they recorded.
@@ -163,6 +186,8 @@ A third party can connect without pairing and occupy the only connection until t
 ## Wire protocol
 
 The one GATT service, `9d5baf2f-d12d-4853-bbd3-115d9a18f15c`, has one characteristic, `437108a2-090f-4d89-bd1f-6fe3621e3131`.
+
+Connect only to a known device ID, not to any device that advertises the service.
 
 Write each message with response. A message is one UTF-8 JSON object (max 512 bytes): an update or `{"config": {...}}`. Objects with `id` are always handled as updates.
 
@@ -185,7 +210,7 @@ Not yet confirmed on a Flipper:
 
 - a full 512-byte config (above about 245 bytes, messages arrive in pieces that the app rejoins)
 - a fresh pairing after a "forget" surviving an app restart
-- official firmware
+- official firmware (the app builds for it)
 
 ## Contributing and license
 
