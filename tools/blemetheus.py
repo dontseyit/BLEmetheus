@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Sends status updates to BLEmetheus on a Flipper Zero over Bluetooth LE.
 
+    blemetheus.py scan                  # IDs of the boards in range
+    export BLEMETHEUS_DEVICE=ID         # or pass --device ID to each command
     blemetheus.py send '{"id":1,"name":"build","state":"active","msg":"running"}'
     some_tool | blemetheus.py stream    # one JSON update per line
     blemetheus.py config rules.json     # rules and stale/expire times
@@ -13,6 +15,7 @@ Needs `pip install -r requirements.txt`.
 import argparse
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -68,40 +71,59 @@ def encode_config(text: str) -> bytes:
     return _minify({"config": cfg})
 
 
-async def _connect():
+def _bleak():
     try:
-        from bleak import BleakClient, BleakScanner
+        import bleak
     except ImportError:
         sys.exit("blemetheus needs bleak: pip install -r requirements.txt")
-    device = await BleakScanner.find_device_by_filter(
-        lambda _dev, adv: SERVICE_UUID in adv.service_uuids, timeout=SCAN_TIMEOUT_S)
-    if device is None:
+    return bleak
+
+
+async def _scan():
+    found = await _bleak().BleakScanner.discover(timeout=SCAN_TIMEOUT_S, return_adv=True)
+    boards = [(dev, adv) for dev, adv in found.values() if SERVICE_UUID in adv.service_uuids]
+    if not boards:
         raise ConnectionError("no BLEmetheus board found. Is the app open on the Flipper?")
-    client = BleakClient(device)
+    for dev, adv in boards:
+        # Any device can advertise any name, so the name is left out.
+        print(f"{dev.address}  {adv.rssi} dBm")
+
+
+async def _connect(device_id):
+    # Any device can advertise the service, and a write to one that asks for no
+    # pairing goes out unencrypted. So only the chosen board will do.
+    bleak = _bleak()
+    device = await bleak.BleakScanner.find_device_by_filter(
+        lambda dev, adv: dev.address.lower() == device_id.lower()
+        and SERVICE_UUID in adv.service_uuids,
+        timeout=SCAN_TIMEOUT_S)
+    if device is None:
+        raise ConnectionError(f"board {device_id} not found. Is the app open on the Flipper?")
+    client = bleak.BleakClient(device)
     await client.connect()
     return client
 
 
-async def _write_once(data: bytes):
-    client = await _connect()
+async def _write_once(device_id, data: bytes):
+    client = await _connect(device_id)
     try:
         await client.write_gatt_char(CHAR_UUID, data, response=True)
     finally:
         await client.disconnect()
 
 
-async def _connect_with_backoff():
+async def _connect_with_backoff(device_id):
     backoff = 1
     while True:
         try:
-            return await _connect()
+            return await _connect(device_id)
         except Exception as e:  # bleak raises its own types, and asyncio timeouts
             print(f"connect failed ({e}); retrying in {backoff} s", file=sys.stderr)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, MAX_BACKOFF_S)
 
 
-async def _stream():
+async def _stream(device_id):
     loop = asyncio.get_running_loop()
     client = None
     while True:
@@ -120,7 +142,7 @@ async def _stream():
         for attempt in range(2):
             try:
                 if client is None or not client.is_connected:
-                    client = await _connect_with_backoff()
+                    client = await _connect_with_backoff(device_id)
                 await client.write_gatt_char(CHAR_UUID, data, response=True)
                 break
             except Exception as e:
@@ -140,17 +162,25 @@ async def _stream():
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("send", help="write one update").add_argument("json")
-    sub.add_parser("stream", help="write one update per stdin line")
-    sub.add_parser("config", help="write a rules file").add_argument("file")
+    target = argparse.ArgumentParser(add_help=False)
+    target.add_argument("--device", metavar="ID", default=os.environ.get("BLEMETHEUS_DEVICE"),
+                        help="the board's ID from scan (default: $BLEMETHEUS_DEVICE)")
+    sub.add_parser("scan", help="list the IDs of the boards in range")
+    sub.add_parser("send", parents=[target], help="write one update").add_argument("json")
+    sub.add_parser("stream", parents=[target], help="write one update per stdin line")
+    sub.add_parser("config", parents=[target], help="write a rules file").add_argument("file")
     args = parser.parse_args(argv)
+    if args.cmd != "scan" and not args.device:
+        parser.error("no board chosen: run scan, then pass --device ID or set BLEMETHEUS_DEVICE")
     try:
-        if args.cmd == "send":
-            asyncio.run(_write_once(encode_update(args.json)))
+        if args.cmd == "scan":
+            asyncio.run(_scan())
+        elif args.cmd == "send":
+            asyncio.run(_write_once(args.device, encode_update(args.json)))
         elif args.cmd == "config":
-            asyncio.run(_write_once(encode_config(Path(args.file).read_text())))
+            asyncio.run(_write_once(args.device, encode_config(Path(args.file).read_text())))
         else:
-            asyncio.run(_stream())
+            asyncio.run(_stream(args.device))
     except KeyboardInterrupt:
         sys.exit(130)
     except Exception as e:
