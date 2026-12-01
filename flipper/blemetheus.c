@@ -108,40 +108,40 @@ static void draw_fit(Canvas* c, App* app, int x, int y, int w, const char* text)
     canvas_draw_str(c, x, y, furi_string_get_cstr(app->fit));
 }
 
-/// The monochrome stand-in for a row colour, centred on (4, cy).
-static void draw_mark(Canvas* c, StatusColour colour, int cy) {
-    switch(colour) {
-    case StatusColourGreen:
+/// Draws a row's mark, centred on (4, cy).
+static void draw_mark(Canvas* c, StatusMark mark, int cy) {
+    switch(mark) {
+    case StatusMarkOk:
         canvas_draw_disc(c, 4, cy, 3);
         break;
-    case StatusColourGrey:
+    case StatusMarkIdle:
         canvas_draw_circle(c, 4, cy, 3);
         break;
-    case StatusColourAmber:
+    case StatusMarkWarn:
         canvas_draw_triangle(c, 4, cy + 3, 7, 6, CanvasDirectionBottomToTop);
         break;
-    case StatusColourCyan:
+    case StatusMarkInfo:
         canvas_draw_box(c, 1, cy - 3, 7, 7);
         break;
-    case StatusColourRed:
+    case StatusMarkFail:
         canvas_draw_line(c, 1, cy - 3, 7, cy + 3);
         canvas_draw_line(c, 1, cy + 3, 7, cy - 3);
         break;
-    case StatusColourNone:
+    case StatusMarkNone:
         break;
     }
 }
 
-/// A live red row is inverted. A stale row is never inverted and shows its
+/// A live `fail` row is inverted. A stale row is never inverted and shows its
 /// age: the last state, not a current one.
 static void draw_row(Canvas* c, App* app, const StatusItem* it, int y, uint32_t now) {
     bool stale = status_item_stale(&app->board, it, now);
-    if(it->colour == StatusColourRed && !stale) {
+    if(it->mark == StatusMarkFail && !stale) {
         canvas_draw_box(c, 0, y, SCREEN_W, ROW_H);
         canvas_set_color(c, ColorWhite);
     }
     int base = y + 8;
-    draw_mark(c, it->colour, y + 5);
+    draw_mark(c, it->mark, y + 5);
     int msg_right = SCREEN_W;
     if(stale) {
         char age[8];

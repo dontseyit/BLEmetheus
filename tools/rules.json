@@ -2,8 +2,8 @@
   "stale_min": 2,
   "expire_min": 10,
   "rules": [
-    ["state", "active", "green", 1],
-    ["state", "idle", "grey", 3],
-    ["state", "failed", "red", 2]
+    ["state", "active", "ok", 1],
+    ["state", "idle", "idle", 3],
+    ["state", "failed", "fail", 2]
   ]
 }

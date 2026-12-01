@@ -51,8 +51,8 @@ def test_update_keeps_non_ascii_as_utf8():
 
 
 def test_config_wraps_and_minifies():
-    assert encode_config('{"stale_min": 30, "rules": [["state","failed","red"]]}') == \
-        b'{"config":{"stale_min":30,"rules":[["state","failed","red"]]}}'
+    assert encode_config('{"stale_min": 30, "rules": [["state","failed","fail"]]}') == \
+        b'{"config":{"stale_min":30,"rules":[["state","failed","fail"]]}}'
 
 
 def test_config_rejects_a_non_object():
@@ -61,7 +61,7 @@ def test_config_rejects_a_non_object():
 
 
 def test_config_rejects_unknown_keys():
-    assert_raises(ValueError, encode_config, '{"rule": [["state","failed","red"]]}')
+    assert_raises(ValueError, encode_config, '{"rule": [["state","failed","fail"]]}')
     assert_raises(ValueError, encode_config, '{"stale_mins": 5}')
     # A file already wrapped as {"config": ...} would install the defaults.
     assert_raises(ValueError, encode_config, '{"config": {"stale_min": 30}}')

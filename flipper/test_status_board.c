@@ -34,21 +34,21 @@ static void test_update_replace_and_order(void) {
     assert(b.count == 2);
     assert(b.items[0].id == 2 && b.items[1].id == 7);
     assert(strcmp(find(7)->msg, "ok") == 0);
-    assert(find(7)->colour == StatusColourNone); // the state field went away
+    assert(find(7)->mark == StatusMarkNone); // the state field went away
     assert(find(7)->updated_ms == 5);
     assert(strcmp(find(2)->msg, "") == 0); // missing means empty
 }
 
-static void test_default_colours(void) {
+static void test_default_marks(void) {
     status_board_init(&b);
     send("{\"id\":1,\"state\":\"active\"}", 0);
     send("{\"id\":2,\"state\":\"idle\"}", 0);
     send("{\"id\":3,\"state\":\"failed\"}", 0);
     send("{\"id\":4,\"state\":\"weird\"}", 0);
-    assert(find(1)->colour == StatusColourGreen);
-    assert(find(2)->colour == StatusColourGrey);
-    assert(find(3)->colour == StatusColourRed);
-    assert(find(4)->colour == StatusColourNone);
+    assert(find(1)->mark == StatusMarkOk);
+    assert(find(2)->mark == StatusMarkIdle);
+    assert(find(3)->mark == StatusMarkFail);
+    assert(find(4)->mark == StatusMarkNone);
 }
 
 static void test_stale_and_expire_boundaries(void) {
@@ -105,14 +105,14 @@ static void test_config_accepted(void) {
     status_board_init(&b);
     assert(
         send(
-            "{\"config\":{\"stale_min\":2,\"expire_min\":10,\"rules\":[[\"state\",\"down\",\"amber\"],"
-            "[\"host\",\"db\",\"cyan\"]]}}",
+            "{\"config\":{\"stale_min\":2,\"expire_min\":10,\"rules\":[[\"state\",\"down\",\"warn\"],"
+            "[\"host\",\"db\",\"info\"]]}}",
             0) == StatusMsgConfigSaved);
     assert(b.cfg.stale_min == 2 && b.cfg.expire_min == 10 && b.cfg.rule_count == 2);
     send("{\"id\":1,\"state\":\"active\"}", 0); // default rule gone
     send("{\"id\":2,\"host\":\"db\",\"state\":\"down\"}", 0); // first rule in order wins
-    assert(find(1)->colour == StatusColourNone);
-    assert(find(2)->colour == StatusColourAmber);
+    assert(find(1)->mark == StatusMarkNone);
+    assert(find(2)->mark == StatusMarkWarn);
     assert(status_item_stale(&b, find(1), 2 * MIN));
 }
 
@@ -125,19 +125,19 @@ static void test_config_missing_fields_keep_defaults(void) {
 static void test_config_rejected_whole(void) {
     const char* bad[] = {
         "{\"config\":{\"stale\":2}}", // unknown key
-        "{\"config\":{\"rules\":[[\"state\",\"x\",\"purple\"]]}}",
-        "{\"config\":{\"rules\":[[\"\",\"x\",\"red\"]]}}",
-        "{\"config\":{\"rules\":[[\"sixteen_chars_ab\",\"x\",\"red\"]]}}",
-        "{\"config\":{\"rules\":[[\"k\",\"twenty_four_chars_abcdef\",\"red\"]]}}",
+        "{\"config\":{\"rules\":[[\"state\",\"x\",\"green\"]]}}", // a colour is not a mark
+        "{\"config\":{\"rules\":[[\"\",\"x\",\"fail\"]]}}",
+        "{\"config\":{\"rules\":[[\"sixteen_chars_ab\",\"x\",\"fail\"]]}}",
+        "{\"config\":{\"rules\":[[\"k\",\"twenty_four_chars_abcdef\",\"fail\"]]}}",
         "{\"config\":{\"rules\":[[\"k\",\"x\"]]}}",
-        "{\"config\":{\"rules\":[[\"k\",1,\"red\"]]}}",
-        "{\"config\":{\"rules\":[[\"k\",[\"x\"],\"red\"]]}}",
-        "{\"config\":{\"rules\":[[\"k\",\"x\",\"red\",-1]]}}", // order outside 0..255
-        "{\"config\":{\"rules\":[[\"k\",\"x\",\"red\",256]]}}",
-        "{\"config\":{\"rules\":[[\"k\",\"x\",\"red\",1.5]]}}",
-        "{\"config\":{\"rules\":[[\"k\",\"x\",\"red\",\"1\"]]}}",
-        "{\"config\":{\"rules\":[[\"k\",\"x\",\"red\",[1]]]}}",
-        "{\"config\":{\"rules\":[[\"k\",\"x\",\"red\",1,2]]}}",
+        "{\"config\":{\"rules\":[[\"k\",1,\"fail\"]]}}",
+        "{\"config\":{\"rules\":[[\"k\",[\"x\"],\"fail\"]]}}",
+        "{\"config\":{\"rules\":[[\"k\",\"x\",\"fail\",-1]]}}", // order outside 0..255
+        "{\"config\":{\"rules\":[[\"k\",\"x\",\"fail\",256]]}}",
+        "{\"config\":{\"rules\":[[\"k\",\"x\",\"fail\",1.5]]}}",
+        "{\"config\":{\"rules\":[[\"k\",\"x\",\"fail\",\"1\"]]}}",
+        "{\"config\":{\"rules\":[[\"k\",\"x\",\"fail\",[1]]]}}",
+        "{\"config\":{\"rules\":[[\"k\",\"x\",\"fail\",1,2]]}}",
         "{\"config\":{\"rules\":{}}}",
         "{\"config\":{\"stale_min\":20,\"expire_min\":10}}",
         "{\"config\":{\"stale_min\":0}}",
@@ -155,7 +155,7 @@ static void test_config_rejected_whole(void) {
     // 17 rules, one past the limit.
     char msg[STATUS_MAX_WRITE + 1] = "{\"config\":{\"rules\":[";
     for(int i = 0; i < 17; i++)
-        strcat(msg, i ? ",[\"k\",\"v\",\"red\"]" : "[\"k\",\"v\",\"red\"]");
+        strcat(msg, i ? ",[\"k\",\"v\",\"fail\"]" : "[\"k\",\"v\",\"fail\"]");
     strcat(msg, "]}}");
     status_board_init(&b);
     assert(send(msg, 0) == StatusMsgConfigRejected);
@@ -203,8 +203,8 @@ static void test_config_orders_rows(void) {
     status_board_init(&b);
     assert(
         send(
-            "{\"config\":{\"rules\":[[\"state\",\"active\",\"green\",9],[\"state\",\"failed\",\"red\",0],"
-            "[\"state\",\"idle\",\"grey\"]]}}",
+            "{\"config\":{\"rules\":[[\"state\",\"active\",\"ok\",9],[\"state\",\"failed\",\"fail\",0],"
+            "[\"state\",\"idle\",\"idle\"]]}}",
             0) == StatusMsgConfigSaved);
     send("{\"id\":1,\"state\":\"active\"}", 0);
     send("{\"id\":2,\"state\":\"idle\"}", 0); // a rule without an order ranks with no match
@@ -212,7 +212,7 @@ static void test_config_orders_rows(void) {
     send("{\"id\":4}", 0);
     const uint32_t ids[] = {3, 1, 2, 4};
     expect_rows(ids, 4);
-    assert(find(2)->colour == StatusColourGrey);
+    assert(find(2)->mark == StatusMarkIdle);
 }
 
 static void test_update_may_carry_config_field(void) {
@@ -297,9 +297,9 @@ static void test_escapes_decode(void) {
     send("{\"id\":2,\"msg\":\"\\ud83d!\"}", 0); // a lone surrogate
     assert(strcmp(find(2)->msg, "?!") == 0);
     // A rule written raw matches an update that escapes the same text.
-    send("{\"config\":{\"rules\":[[\"state\",\"\xe2\x9c\x93\",\"green\"]]}}", 0);
+    send("{\"config\":{\"rules\":[[\"state\",\"\xe2\x9c\x93\",\"ok\"]]}}", 0);
     send("{\"id\":3,\"state\":\"\\u2713\"}", 0);
-    assert(find(3)->colour == StatusColourGreen);
+    assert(find(3)->mark == StatusMarkOk);
     // An escaped key still names the field.
     send("{\"\\u0069d\":4}", 0);
     assert(find(4) != NULL);
@@ -388,7 +388,7 @@ int main(void) {
     test_join_gap_breaks_until_next_value();
     test_join_refuses_overflow();
     test_update_replace_and_order();
-    test_default_colours();
+    test_default_marks();
     test_stale_and_expire_boundaries();
     test_tick_wrap();
     test_full_board_evicts_oldest();

@@ -12,13 +12,13 @@
 #define STATUS_ROWS_PER_PAGE 5
 
 typedef enum {
-    StatusColourNone,
-    StatusColourGreen,
-    StatusColourGrey,
-    StatusColourRed,
-    StatusColourAmber,
-    StatusColourCyan,
-} StatusColour;
+    StatusMarkNone,
+    StatusMarkOk,
+    StatusMarkIdle,
+    StatusMarkFail,
+    StatusMarkWarn,
+    StatusMarkInfo,
+} StatusMark;
 
 /// Rank of a row that matched no rule, or a rule without an order. Orders are
 /// 0 to 255, so such rows sort after every ordered one.
@@ -27,7 +27,7 @@ typedef enum {
 typedef struct {
     char key[16];
     char value[24];
-    StatusColour colour;
+    StatusMark mark;
     uint16_t rank; ///< the rule's order, or STATUS_UNORDERED
 } StatusRule;
 
@@ -42,8 +42,8 @@ typedef struct {
     uint32_t id;
     char name[32];
     char msg[64];
-    StatusColour colour;
-    uint16_t rank; ///< set with the colour, when the update arrives
+    StatusMark mark;
+    uint16_t rank; ///< set with the mark, when the update arrives
     uint32_t updated_ms;
 } StatusItem;
 
@@ -77,7 +77,7 @@ void status_board_sweep(StatusBoard* b, uint32_t now_ms);
 
 int status_board_pages(const StatusBoard* b); ///< at least 1
 bool status_item_stale(const StatusBoard* b, const StatusItem* it, uint32_t now_ms);
-int status_board_fail_count(const StatusBoard* b); ///< red items, stale ones included
+int status_board_fail_count(const StatusBoard* b); ///< `fail` items, stale ones included
 int status_board_stale_count(const StatusBoard* b, uint32_t now_ms);
 
 /// "42m" under an hour, "3h" from an hour, both floored.

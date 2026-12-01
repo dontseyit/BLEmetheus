@@ -21,45 +21,41 @@
 
 static const struct {
     const char* name;
-    StatusColour colour;
-} colour_names[] = {
-    {"green", StatusColourGreen},
-    {"grey", StatusColourGrey},
-    {"red", StatusColourRed},
-    {"amber", StatusColourAmber},
-    {"cyan", StatusColourCyan},
+    StatusMark mark;
+} mark_names[] = {
+    {"ok", StatusMarkOk},
+    {"idle", StatusMarkIdle},
+    {"fail", StatusMarkFail},
+    {"warn", StatusMarkWarn},
+    {"info", StatusMarkInfo},
 };
 
 /// NULL on success, else why the rule was refused. Changes `c` only on success.
-static const char* add_rule(
-    StatusConfig* c,
-    const char* key,
-    const char* value,
-    const char* colour,
-    uint16_t rank) {
+static const char*
+    add_rule(StatusConfig* c, const char* key, const char* value, const char* mark, uint16_t rank) {
     if(c->rule_count >= STATUS_MAX_RULES) return "more than 16 rules";
     StatusRule* r = &c->rules[c->rule_count];
     if(key[0] == '\0') return "empty key";
     if(strlen(key) >= sizeof(r->key)) return "key over 15 characters";
     if(strlen(value) >= sizeof(r->value)) return "value over 23 characters";
-    for(size_t i = 0; i < sizeof(colour_names) / sizeof(colour_names[0]); i++) {
-        if(strcmp(colour, colour_names[i].name) == 0) {
+    for(size_t i = 0; i < sizeof(mark_names) / sizeof(mark_names[0]); i++) {
+        if(strcmp(mark, mark_names[i].name) == 0) {
             strcpy(r->key, key);
             strcpy(r->value, value);
-            r->colour = colour_names[i].colour;
+            r->mark = mark_names[i].mark;
             r->rank = rank;
             c->rule_count++;
             return NULL;
         }
     }
-    return "unknown colour";
+    return "unknown mark";
 }
 
 static StatusConfig default_config(void) {
     StatusConfig c = {.stale_min = 30, .expire_min = 360};
-    add_rule(&c, "state", "active", "green", 1);
-    add_rule(&c, "state", "idle", "grey", 3);
-    add_rule(&c, "state", "failed", "red", 2);
+    add_rule(&c, "state", "active", "ok", 1);
+    add_rule(&c, "state", "idle", "idle", 3);
+    add_rule(&c, "state", "failed", "fail", 2);
     return c;
 }
 
@@ -130,7 +126,7 @@ static void update(
     const StatusRule* rule = rule_for(&b->cfg, f, n);
     StatusItem it = {
         .id = id,
-        .colour = rule ? rule->colour : StatusColourNone,
+        .mark = rule ? rule->mark : StatusMarkNone,
         .rank = rule ? rule->rank : STATUS_UNORDERED,
         .updated_ms = now,
     };
@@ -327,8 +323,7 @@ static StatusMsgResult apply_config(StatusBoard* b, const char* js, int n, int o
             if(t[r].parent != rules) continue;
             int size = t[r].size;
             if(t[r].type != JSMN_ARRAY || (size != 3 && size != 4) || r + size >= n)
-                return reject(
-                    b, "a rule must be [key, value, colour] or [key, value, colour, order]");
+                return reject(b, "a rule must be [key, value, mark] or [key, value, mark, order]");
             for(int k = r + 1; k <= r + 3; k++)
                 if(t[k].parent != r || t[k].type != JSMN_STRING)
                     return reject(b, "a rule starts with three strings");
@@ -425,7 +420,7 @@ bool status_item_stale(const StatusBoard* b, const StatusItem* it, uint32_t now_
 int status_board_fail_count(const StatusBoard* b) {
     int n = 0;
     for(int i = 0; i < b->count; i++)
-        n += b->items[i].colour == StatusColourRed;
+        n += b->items[i].mark == StatusMarkFail;
     return n;
 }
 
